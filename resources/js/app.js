@@ -40,7 +40,7 @@ if (select && date) {
             const time = document.createElement('span');
             time.textContent = option.dataset.timeLabel;
             const status = document.createElement('small');
-            status.textContent = option.disabled ? (option.textContent.includes('Booked') ? 'Booked' : 'Closed') : option.value === select.value ? 'Selected ✓' : 'Available';
+            status.textContent = option.disabled ? (option.textContent.includes('Expired') ? 'Expired' : option.textContent.includes('Booked') ? 'Booked' : 'Closed') : option.value === select.value ? 'Selected ✓' : 'Available';
             button.append(time, status);
             button.addEventListener('click', () => {
                 select.value = option.value;
@@ -101,13 +101,19 @@ if (select && date) {
                 const statuses = new Map((await response.json()).map(slot => [String(slot.id), slot]));
                 choices.forEach(option => {
                     const status = statuses.get(option.value);
-                    option.dataset.label ||= option.textContent.replace(/ — (Booked|Closed)$/, '');
+                    option.dataset.label ||= option.textContent.replace(/ — (Booked|Closed|Expired)$/, '');
                     option.disabled = !status?.available;
                     option.textContent = option.dataset.label + (status?.available ? '' : ` — ${status?.status || 'Closed'}`);
                 });
+                dateButtons.forEach(button => {
+                    const dayOptions = choices.filter(option => option.dataset.date === button.dataset.sessionDate);
+                    button.disabled = !dayOptions.some(option => statuses.get(option.value)?.available);
+                });
                 const previous = select.value;
                 const focusedId = timeOptions?.contains(document.activeElement) ? document.activeElement.dataset.timeId : null;
-                update(date.value, false);
+                const currentDay = dateButtons.find(button => button.dataset.sessionDate === date.value);
+                const nextDay = currentDay?.disabled ? dateButtons.find(button => !button.disabled)?.dataset.sessionDate || '' : date.value;
+                update(nextDay, nextDay !== date.value);
                 if (focusedId) timeOptions.querySelector(`[data-time-id="${focusedId}"]:not(:disabled)`)?.focus({ preventScroll: true });
                 if (previous && !select.value) {
                     showTimeError(false);

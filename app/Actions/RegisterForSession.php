@@ -54,6 +54,9 @@ class RegisterForSession
                 if ($session->registrations()->whereNull('cancelled_at')->lockForUpdate()->first()) {
                     throw ValidationException::withMessages(['event_session_id' => 'This session is already booked. Please select another session.']);
                 }
+                if ($session->hasStarted()) {
+                    throw ValidationException::withMessages(['event_session_id' => 'This session has already started. Please select an upcoming session.']);
+                }
                 if (! $session->is_open) {
                     throw ValidationException::withMessages(['event_session_id' => 'This session is currently closed for registration.']);
                 }

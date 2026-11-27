@@ -9,6 +9,7 @@ use App\Models\EventSession;
 use App\Models\Registration;
 use App\Models\RegistrationConsent;
 use App\Support\RegistrationDomains;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
@@ -28,6 +29,7 @@ class RegistrationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->travelTo(Carbon::parse('2026-11-01 09:00:00', 'Asia/Hong_Kong'));
         $this->seed();
         config(['registration.mail_mode' => 'local']);
         Queue::fake();
@@ -47,6 +49,40 @@ class RegistrationTest extends TestCase
             'email' => 'test@example.com', 'referral_source' => 'Others',
             'consents' => ['privacy' => '1', 'marketing_direct' => '1', 'marketing_sharing' => '1'],
         ], $replace);
+    }
+
+    public function test_past_sessions_are_disabled_and_today_is_selected_by_default(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-27 11:00:00', 'Asia/Hong_Kong'));
+        $past = EventSession::whereDate('local_date', '2026-11-27')->where('local_start_time', '11:00:00')->firstOrFail();
+        $next = EventSession::whereDate('local_date', '2026-11-27')->where('local_start_time', '12:00:00')->firstOrFail();
+        $this->get('/')->assertOk()->assertViewHas('defaultDate', '2026-11-27')->assertSee('— Expired');
+        $this->get(route('registration.availability'))->assertJsonFragment(['id' => $past->id, 'available' => false, 'status' => 'Expired'])
+            ->assertJsonFragment(['id' => $next->id, 'available' => true, 'status' => 'Available']);
+        $this->post(route('registration.store'), $this->payload(['event_session_id' => $past->id, 'selected_date' => '2026-11-27']))
+            ->assertSessionHasErrors('event_session_id');
+        $this->assertDatabaseCount('registrations', 0);
+        $this->assertDatabaseCount('confirmation_emails', 0);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_default_moves_to_next_available_day_and_is_empty_after_event(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-27 17:00:00', 'Asia/Hong_Kong'));
+        EventSession::whereDate('local_date', '2026-11-28')->update(['is_open' => false]);
+        $this->get('/')->assertOk()->assertViewHas('defaultDate', '2026-11-29');
+        $this->travelTo(Carbon::parse('2026-12-07 00:00:00', 'Asia/Hong_Kong'));
+        $this->get('/')->assertOk()->assertViewHas('defaultDate', null);
+    }
+
+    public function test_existing_booking_replay_still_succeeds_after_session_starts(): void
+    {
+        $data = $this->payload();
+        $this->post(route('registration.store'), $data)->assertRedirect(route('registration.thank-you'));
+        $this->travelTo(Carbon::parse('2026-11-18 11:00:00', 'Asia/Hong_Kong'));
+        $this->post(route('registration.store'), $data)->assertRedirect(route('registration.thank-you'));
+        $this->assertDatabaseCount('registrations', 1);
+        $this->assertDatabaseCount('confirmation_emails', 1);
     }
 
     public function test_booking_saves_snapshots_separate_consents_and_pending_email(): void

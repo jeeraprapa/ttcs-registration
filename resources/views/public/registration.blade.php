@@ -24,7 +24,12 @@
     <div class="booking-panel">@include('components.form-errors')
         <form action="{{ route('registration.store') }}" method="POST"
               data-submit-once>@csrf<input type="hidden" name="idempotency_token"
-                                           value="{{ $idempotencyToken }}">@php($selectedDate=old('selected_date',$sessions->first()?->local_date->format('Y-m-d')))
+                                           value="{{ $idempotencyToken }}">@php
+                $selectedDate = old('selected_date', $defaultDate);
+                if (! $sessions->contains(fn ($session) => $session->local_date->format('Y-m-d') === $selectedDate && $session->availabilityStatus() === 'Available')) {
+                    $selectedDate = $defaultDate;
+                }
+            @endphp
             <section class="session-picker" aria-labelledby="session-heading">
                 <div class="session-picker-heading">
                     <h2 class="section-label" id="session-heading">SELECT YOUR PREFERRED SESSION</h2>
@@ -39,6 +44,7 @@
                                 @foreach($days as $day)
                                     <button type="button" class="date-tab"
                                             data-session-date="{{ $day->local_date->format('Y-m-d') }}"
+                                            @disabled(! $sessions->contains(fn ($session) => $session->local_date->isSameDay($day->local_date) && $session->availabilityStatus() === 'Available'))
                                             data-date-label="{{ $day->local_date->format('D, j F Y') }}"
                                             aria-label="{{ $day->local_date->format('l, j F Y') }}"
                                             aria-pressed="{{ $selectedDate === $day->local_date->format('Y-m-d') ? 'true' : 'false' }}">
@@ -61,7 +67,7 @@
                             <option value="{{ $session->id }}" data-date="{{ $session->local_date->format('Y-m-d') }}"
                                     data-time-label="{{ \Carbon\Carbon::parse($session->local_start_time)->format('H:i') }}"
                                     @selected(old('event_session_id') == $session->id)
-                                    @disabled(!$session->is_open || $session->is_booked)>{{ \Carbon\Carbon::parse($session->local_start_time)->format('h.ia') }}{{ $session->is_booked ? ' — Booked' : (!$session->is_open ? ' — Closed' : '') }}</option>
+                                    @disabled($session->availabilityStatus() !== 'Available')>{{ \Carbon\Carbon::parse($session->local_start_time)->format('h.ia') }}{{ $session->is_booked ? ' — Booked' : (!$session->is_open ? ' — Closed' : '') }}</option>
                         @endforeach
                     </select>
                     <div class="session-time-grid" data-time-options role="group" aria-labelledby="session-time-label" aria-describedby="time-session-error" hidden></div>

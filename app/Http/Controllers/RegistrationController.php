@@ -32,8 +32,11 @@ class RegistrationController extends Controller
         $policies[hash('sha256', $token)] ??= config('registration.consents');
         $request->session()->put('registration_form_policies', $policies);
 
+        $sessions = app(RegistrationDomains::class)->sessions($request->getHost())->withExists(['registrations as is_booked' => fn ($query) => $query->whereNull('cancelled_at')])->orderBy('local_date')->orderBy('local_start_time')->get();
+        $defaultDate = $sessions->first(fn ($session) => $session->availabilityStatus() === 'Available')?->local_date->format('Y-m-d');
+
         return response()->view('public.registration', [
-            'sessions' => app(RegistrationDomains::class)->sessions($request->getHost())->withExists(['registrations as is_booked' => fn ($query) => $query->whereNull('cancelled_at')])->orderBy('local_date')->orderBy('local_start_time')->get(),
+            'sessions' => $sessions, 'defaultDate' => $defaultDate,
             'idempotencyToken' => $token, 'titles' => config('registration.titles'), 'countries' => config('registration.countries'),
             'referralSources' => config('registration.referral_sources'), 'consents' => $policies[hash('sha256', $token)],
         ])->header('Cache-Control', 'no-store');
@@ -45,8 +48,8 @@ class RegistrationController extends Controller
             ->withExists(['registrations as is_booked' => fn ($query) => $query->whereNull('cancelled_at')])->get();
 
         return response()->json($sessions->map(fn ($session): array => [
-            'id' => $session->id, 'available' => $session->is_open && ! $session->is_booked,
-            'status' => $session->is_booked ? 'Booked' : ($session->is_open ? 'Available' : 'Closed'),
+            'id' => $session->id, 'available' => $session->availabilityStatus() === 'Available',
+            'status' => $session->availabilityStatus(),
         ]))->header('Cache-Control', 'no-store');
     }
 
